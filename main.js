@@ -1410,6 +1410,7 @@ async function loadProject(project) {
         const s = project.settings;
         segmentsInput.value = s.segments;
         segmentValue.textContent = s.segments;
+        resetAfterSegmentChange();
     }
 
     // Entferne existierende Layer
