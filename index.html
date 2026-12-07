@@ -11,43 +11,8 @@
         <!--<h1>🎨 Transparente Zeichner</h1>-->
 
         <div class="app-grid">
-            <!-- Left Sidebar: Undo/Redo + Save + Tools & Brush size -->
+            <!-- Left sidebar: preview, layers, and additional settings -->
             <aside class="sidebar-left">
-                <section class="left-top-buttons">
-                    <button class="btn-secondary" onclick="undo()">≪ Undo</button>
-                    <button class="btn-secondary" onclick="redo()">≫ Redo</button>
-                </section>
-
-                <section class="tool-block">
-                    <h3>Tools</h3>
-                    <div class="tools-grid">
-                        <button class="btn-secondary" id="toolEraser" onclick="setTool('eraser')" style="background: var(--color-primary); color: white;">✂️ Cut</button>
-                        <button class="btn-secondary" id="toolLine" onclick="setTool('line')">📏 Line</button>
-                        <button class="btn-secondary" id="toolBrush" onclick="setTool('brush')">✏️ Paint</button>
-                        <button class="btn-secondary" id="toolBucket" onclick="setTool('bucket')">🪣 Fill</button>
-                        <!--<button class="btn-secondary" id="toolCircle" onclick="setTool('circle')">⭕ Circle</button>
-                        <button class="btn-secondary" id="toolRectangle" onclick="setTool('rectangle')">▭ Rectangle</button>-->
-                    </div>
-                </section>
-
-                <section class="control-block">
-                    <label for="brushSize">
-                        Tool size:
-                        <span class="slider-value" id="brushValue">5</span>
-                    </label>
-                    <input type="range" id="brushSize" min="3" max="50" value="5">
-                </section>
-            </aside>
-
-            <!-- Middle column: large centered Canvas -->
-            <main class="canvas-col">
-                <div id="canvasViewport">
-                    <canvas id="drawingCanvas" width="1200" height="1200"></canvas>
-                </div>
-            </main>
-
-            <!-- Right Sidebar: Preview on top, Layers + actions below -->
-            <aside class="sidebar-right">
                 <section class="preview-block">
                     <canvas id="previewCanvas" width="300" height="300"></canvas>
                 </section>
@@ -68,39 +33,70 @@
                         Show only selected layer
                     </label>
                 </section>
-            </aside>
 
-            <!-- Separate Panel: More Settings (on desktop shown under left sidebar, on mobile at the bottom) -->
-            <aside class="other-controls-panel">
-                <h3>More settings</h3>
+                <section class="other-controls-panel">
+                    <h3>More settings</h3>
 
-                <label for="autoDeleteDetached" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                    <input type="checkbox" id="autoDeleteDetached" checked>
-                    Auto cut
-                </label>
-                
-                <label for="showGuides" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                    <input type="checkbox" id="showGuides" checked>
-                    Show guides
-                </label>
+                    <label for="autoDeleteDetached" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                        <input type="checkbox" id="autoDeleteDetached" checked>
+                        Auto cut
+                    </label>
 
-                <label for="segments">
-                    Number of segments:
-                    <span class="slider-value" id="segmentValue">12</span>
-                </label>
-                <input type="range" id="segments" min="8" max="24" value="12" step="2">
+                    <label for="showGuides" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                        <input type="checkbox" id="showGuides" checked>
+                        Show guides
+                    </label>
 
-                <label for="bgColorPicker" style="margin-top: 8px; display: flex; align-items: center; gap:8px;">
-                    Background color:
-                    <button class="color-popup-btn" id="bg-color-btn"></button>
-                </label>
+                    <label for="segments">
+                        Number of segments:
+                        <span class="slider-value" id="segmentValue">12</span>
+                    </label>
+                    <input type="range" id="segments" min="8" max="24" value="12" step="2">
 
-                <section class="left-top-buttons">
-                    <button class="btn-secondary" onclick="openImportPopup()">Import</button>
-                    <button class="btn-secondary" onclick="openExportPopup()">Export</button>
+                    <label for="bgColorPicker" style="margin-top: 8px; display: flex; align-items: center; gap:8px;">
+                        Background color:
+                        <button class="color-popup-btn" id="bg-color-btn"></button>
+                    </label>
+
+                    <section class="left-top-buttons">
+                        <button class="btn-secondary" onclick="openImportPopup()">Import</button>
+                        <button class="btn-secondary" onclick="openExportPopup()">Export</button>
+                    </section>
                 </section>
             </aside>
 
+            <section class="toolbar" aria-label="Drawing tools">
+                <div class="toolbar-actions">
+                    <button class="btn-secondary" onclick="undo()">≪ Undo</button>
+                    <button class="btn-secondary" onclick="redo()">≫ Redo</button>
+                </div>
+
+                <section class="tool-block">
+                    <h3>Tools</h3>
+                    <div class="tools-grid">
+                        <button class="btn-secondary" id="toolEraser" onclick="setTool('eraser')" style="background: var(--color-primary); color: white;">✂️ Cut</button>
+                        <button class="btn-secondary" id="toolLine" onclick="setTool('line')">📏 Line</button>
+                        <button class="btn-secondary" id="toolBrush" onclick="setTool('brush')">✏️ Paint</button>
+                        <button class="btn-secondary" id="toolBucket" onclick="setTool('bucket')">🪣 Fill</button>
+                        <!--<button class="btn-secondary" id="toolCircle" onclick="setTool('circle')">⭕ Circle</button>
+                        <button class="btn-secondary" id="toolRectangle" onclick="setTool('rectangle')">▭ Rectangle</button>-->
+                    </div>
+                </section>
+
+                <section class="control-block">
+                    <label for="brushSize">
+                        Tool size:
+                        <span class="slider-value" id="brushValue">5</span>
+                    </label>
+                    <input type="range" id="brushSize" min="3" max="50" value="5">
+                </section>
+            </section>
+
+            <main class="canvas-col">
+                <div id="canvasViewport">
+                    <canvas id="drawingCanvas" width="1200" height="1200"></canvas>
+                </div>
+            </main>
         </div>
     </div>
 

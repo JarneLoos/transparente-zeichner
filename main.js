@@ -9,7 +9,6 @@ const brushValue = document.getElementById('brushValue');
 const bgColorBtn = document.getElementById('bg-color-btn');
 const showGuidesInput = document.getElementById('showGuides');
 const showOnlySelectedInput = document.getElementById('showOnlySelected');
-const mq = window.matchMedia('(max-width: 980px)');
 const autoDeleteDetachedInput = document.getElementById('autoDeleteDetached');
 
 const undoStack = [];
@@ -104,43 +103,22 @@ class Layer {
 // --- Transform helpers ---
 drawingCanvas.style.transformOrigin = '0 0';
 
-// Adjust #canvasViewport so it fits into the browser window
 function adjustCanvasViewportSize() {
     const viewport = document.getElementById('canvasViewport');
     if (!viewport) return;
 
-    const left = document.querySelector('.sidebar-left');
-    const right = document.querySelector('.sidebar-right');
-
-    // On narrow screens (CSS @media max-width:980px) sidebars are below the canvas
-    const isMobile = window.matchMedia('(max-width: 980px)').matches;
-
-    const leftW = left.getBoundingClientRect().width;
-    const rightW = right.getBoundingClientRect().width;
-
-    // Body/container padding (2 * 24px gap + 2 * 8px body margin)
-    const horizPadding = 64;
-
-    const availableWidth = window.innerWidth - (!isMobile ? leftW + rightW + horizPadding : 16);
-
-    const verticalPadding = 16;
-    const availableHeight = window.innerHeight - verticalPadding;
-    const size = Math.floor(Math.min(availableWidth, availableHeight));
-
-    viewport.style.width = size + 'px';
-    viewport.style.height = size + 'px';
+    viewport.style.width = '100%';
+    viewport.style.height = '100%';
 }
 
 function resizeDrawingCanvas() {
     const viewport = document.getElementById('canvasViewport');
     if (!viewport) return;
 
-    const rect = viewport.getBoundingClientRect();
-    const displayW = Math.max(1, Math.round(rect.width));
-    const displayH = Math.max(1, Math.round(rect.height));
+    const displaySize = Math.max(1, Math.floor(Math.min(viewport.clientWidth, viewport.clientHeight)));
 
-    drawingCanvas.style.width = displayW + 'px';
-    drawingCanvas.style.height = displayH + 'px';
+    drawingCanvas.style.width = displaySize + 'px';
+    drawingCanvas.style.height = displaySize + 'px';
 
     drawingCanvas.style.transformOrigin = '0 0';
     updateTransformStyle();
@@ -149,7 +127,10 @@ function resizeDrawingCanvas() {
 }
 
 function updateTransformStyle() {
-    drawingCanvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+    const viewport = document.getElementById('canvasViewport');
+    const centeredX = (viewport.clientWidth - drawingCanvas.offsetWidth * scale) / 2;
+    const centeredY = (viewport.clientHeight - drawingCanvas.offsetHeight * scale) / 2;
+    drawingCanvas.style.transform = `translate(${centeredX + offsetX}px, ${centeredY + offsetY}px) scale(${scale})`;
     if (isPanning) {
         drawingCanvas.style.cursor = 'grabbing';
     } else {
@@ -1034,40 +1015,12 @@ function clampPan() {
     const canvasW = canvasRect.width;
     const canvasH = canvasRect.height;
 
-    const TOLERANCE = viewW * 0.25;
+    const panRangeX = canvasW / 2;
+    const panRangeY = canvasH / 2;
 
-    if (canvasW <= viewW) {
-        offsetX = (viewW - canvasW) / 2;
-    } else {
-        const minX = (viewW - canvasW);
-        const maxX = 0;
-        offsetX = softClamp(offsetX, minX, maxX, TOLERANCE);
-    }
-
-    if (canvasH <= viewH) {
-        offsetY = (viewH - canvasH) / 2;
-    } else {
-        const minY = viewH - canvasH;
-        const maxY = 0;
-        offsetY = softClamp(offsetY, minY, maxY, TOLERANCE);
-    }
+    offsetX = Math.max(-panRangeX, Math.min(panRangeX, offsetX));
+    offsetY = Math.max(-panRangeY, Math.min(panRangeY, offsetY));
     updateTransformStyle();
-}
-
-function softClamp(value, min, max, tolerance) {
-    if (value < min) {
-        const d = min - value;
-        if (d > tolerance) return min - tolerance;
-        return min - d;
-    }
-
-    if (value > max) {
-        const d = value - max;
-        if (d > tolerance) return max + tolerance;
-        return max + d;
-    }
-
-    return value;
 }
 
 // Flood Fill (Boundary fill with alpha-tolerance and segment check)
@@ -1958,42 +1911,7 @@ function initialize() {
     updateCanvasAndPreview();
     updateTransformStyle();
 
-    // Positioniere das 'Weitere Einstellungen' Panel an der richtigen Stelle
-    syncOtherControlsPanel();
-
     resetUndoRedo();
-}
-
-// Verschiebe das "other-controls-panel" ins linke Sidebar- bzw. zurück ans Ende des Grid für Mobile. Dadurch erscheint es direkt unter
-// den Pinsel-Tools in Querformat und ganz unten im Hochformat.
-function syncOtherControlsPanel() {
-    const panel = document.querySelector('.other-controls-panel');
-    const sidebarLeft = document.querySelector('.sidebar-left');
-    const appGrid = document.querySelector('.app-grid');
-    if (!panel || !sidebarLeft || !appGrid) return;
-
-    const isMobile = window.matchMedia('(max-width: 980px)').matches;
-
-    if (isMobile) {
-        // mobile: sollte ganz unten im Grid stehen
-        if (panel.parentElement !== appGrid) {
-            appGrid.appendChild(panel);
-        }
-        panel.style.maxWidth = '';
-        panel.style.width = '';
-        panel.style.position = '';
-        panel.style.marginTop = '12px';
-    } else {
-        // desktop: direkt unterhalb der linken Sidebar-Tools
-        if (panel.parentElement !== sidebarLeft) {
-            sidebarLeft.appendChild(panel);
-        }
-        // stelle sicher, dass es optisch zur Sidebar passt
-        panel.style.maxWidth = '100%';
-        panel.style.width = '';
-        panel.style.position = '';
-        panel.style.marginTop = '12px';
-    }
 }
 
 function syncUIStateFromDOM() {
@@ -2249,8 +2167,8 @@ drawingCanvas.addEventListener('touchmove', (e) => {
         // (use startPx/startPy computed on pinchstart)
         const deltaScale = newScale - pinchData.initialScale;
 
-        offsetX = pinchData.panOriginOffsetX + dxCenter - deltaScale * pinchData.startPx;
-        offsetY = pinchData.panOriginOffsetY + dyCenter - deltaScale * pinchData.startPy;
+        offsetX = pinchData.panOriginOffsetX + dxCenter - deltaScale * (pinchData.startPx - drawingCanvas.offsetWidth / 2);
+        offsetY = pinchData.panOriginOffsetY + dyCenter - deltaScale * (pinchData.startPy - drawingCanvas.offsetHeight / 2);
 
         scale = newScale;
         updateTransformStyle();
@@ -2365,8 +2283,8 @@ drawingCanvas.addEventListener('wheel', (e) => {
 
     const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * delta));
     // adjust offset so that (px,py) remains under the cursor
-    offsetX = offsetX - (newScale - scale) * px;
-    offsetY = offsetY - (newScale - scale) * py;
+    offsetX = offsetX - (newScale - scale) * (px - drawingCanvas.offsetWidth / 2);
+    offsetY = offsetY - (newScale - scale) * (py - drawingCanvas.offsetHeight / 2);
     scale = newScale;
     updateTransformStyle();
     clampPan();
@@ -2445,8 +2363,6 @@ window.addEventListener('resize', () => {
     window.__resizeTimeoutPreview = setTimeout(() => {
         adjustCanvasViewportSize();
         resizeDrawingCanvas();
-        // reposition the other-controls panel after layout changes
-        syncOtherControlsPanel();
     }, 120);
 });
 
@@ -2458,13 +2374,6 @@ window.addEventListener('beforeunload', (event) => {
 window.addEventListener('DOMContentLoaded', () => {
     syncUIStateFromDOM();
 });
-
-// also react to orientation changes / media query changes
-if (mq.addEventListener) {
-    mq.addEventListener('change', () => syncOtherControlsPanel());
-} else if (mq.addEventListener) {
-    mq.addEventListener(() => syncOtherControlsPanel());
-}
 
 // Exponierte Funktionen (für onclicks)
 window.addLayer = addLayer;

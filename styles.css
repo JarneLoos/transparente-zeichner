@@ -14,12 +14,12 @@ body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     background: var(--color-background);
     color: var(--color-text);
+    margin: 0;
 }
 
 .container {
-    /* max-width: 1400px; */
-    margin: 0;
-    padding: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
 }
 
 h1 {
@@ -35,31 +35,66 @@ h3 {
     margin-bottom: 8px;
 }
 
-/* Gesamt-Layout: linke Sidebar | Canvas (zentriert) | rechte Sidebar */
+/* Left settings sidebar, toolbar above the canvas, and a flexible canvas area */
 .app-grid {
     display: grid;
-    grid-template-columns: 220px 1fr 330px;
-    gap: 24px;
-    align-items: start;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    padding: 12px;
+    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
 }
 
-/* Linke Sidebar */
-.sidebar-left,
-.sidebar-right {
+.sidebar-left {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    min-height: 0;
+    overflow-y: auto;
     background: var(--color-surface);
     padding: 16px;
     border-radius: 8px;
     box-shadow: 0 2px 8px rgba(0,0,0,0.05);
 }
 
-.sidebar-left .tool-block h3,
-.sidebar-left .control-block h3,
-.sidebar-right h3,
+.sidebar-left > section + section {
+    margin-top: 20px;
+}
+
+.sidebar-left h3,
+.toolbar h3,
 .canvas-col h2 {
     color: var(--color-primary);
 }
 
-/* Buttons oben in der linken Sidebar (Undo/Redo/Save) */
+.toolbar {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 10px;
+    background: var(--color-surface);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+}
+
+.toolbar-actions {
+    display: flex;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+
+.toolbar .btn-secondary {
+    padding: 6px;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
 .left-top-buttons {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -67,24 +102,36 @@ h3 {
     margin-bottom: 12px;
 }
 
-/* Werkzeuge grid */
+.toolbar .tool-block {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.toolbar .tool-block h3 {
+    margin: 0;
+}
+
 .tools-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    display: flex;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
-/* Mittlere Spalte: Canvas */
 .canvas-col {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    min-height: 0;
 }
 
 #canvasViewport {
     width: 100%;
-    aspect-ratio: 1 / 1;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
     border: 2px solid #ccc;
     overflow: hidden;
     background: #888;
@@ -114,9 +161,35 @@ h3 {
 
 #previewCanvas {
     width: 100%;
-    max-width: 300px;
+    max-width: 220px;
     height: auto;
     border-radius: 6px;
+}
+
+.layers-block,
+.other-controls-panel {
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border);
+}
+
+.toolbar .control-block {
+    display: flex;
+    align-items: center;
+    flex: 1 1 150px;
+    gap: 6px;
+    min-width: 150px;
+    margin-left: auto;
+}
+
+.toolbar .control-block label {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.toolbar .control-block input[type="range"] {
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 90px;
 }
 
 /* Controls / Layer Panel Styles �bernehmen */
@@ -498,69 +571,54 @@ button {
     border-radius: 4px;
 }
 
-/* Responsive: mobile -> single column */
 @media (max-width: 980px) {
     .app-grid {
-        grid-template-columns: 1fr;
+        height: auto;
+        min-height: 100vh;
+        min-height: 100dvh;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(55vh, 1fr) auto;
     }
 
-    .canvas-col {
-        order: 1;
-        margin-bottom: 10px;
-    }
-
-    .sidebar-left {
-        order: 2;
-        margin-bottom: 10px;
-    }
-
-    .sidebar-right {
-        order: 3;
-    }
-
-    #canvasViewport {
-        width: 94vw;
-        max-width: 720px;
-    }
-
-    .preview-block #previewCanvas {
-        max-width: 330px;
-    }
-
-    /* Place 'other-controls-panel' at the very bottom in mobile */
-    .other-controls-panel {
-        order: 4;
-        margin-top: 12px;
-        background: var(--color-surface);
-        padding: 16px;
-        border-radius: 8px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-    }
-}
-
-/*
-@media (min-width: 981px) {
-    .app-grid {
-        grid-template-columns: 220px 1fr 330px;
-        grid-template-rows: auto auto;
-        gap: 28px;
-        align-items: start;
-    }
-
-    .sidebar-left,
-    .canvas-col,
-    .sidebar-right {
+    .toolbar {
+        grid-column: 1;
         grid-row: 1;
     }
 
-    .other-controls-panel {
-        grid-column: 1 / 2;
+    .canvas-col {
+        grid-column: 1;
         grid-row: 2;
-        background: var(--color-surface);
-        padding: 8px;
-        border-radius: 8px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-        max-width: 220px;
-        justify-self: start;
     }
-}*/
+
+    .sidebar-left {
+        grid-column: 1;
+        grid-row: 3;
+        overflow: visible;
+    }
+
+    .toolbar .control-block {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+}
+
+@media (max-width: 560px) {
+    .app-grid {
+        padding: 8px;
+        gap: 8px;
+    }
+
+    .toolbar {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 10px;
+    }
+
+    .toolbar .tool-block {
+        flex-wrap: wrap;
+    }
+
+    .toolbar .control-block {
+        width: 100%;
+    }
+}
