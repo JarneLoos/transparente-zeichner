@@ -3,9 +3,7 @@ const previewCanvas = document.getElementById('previewCanvas');
 const previewTitle = document.getElementById('previewTitle');
 let previewCtx = previewCanvas.getContext('2d');
 
-const segmentsInput = document.getElementById('segments');
 const brushSizeInput = document.getElementById('brushSize');
-const segmentValue = document.getElementById('segmentValue');
 const brushValue = document.getElementById('brushValue');
 const bgColorBtn = document.getElementById('bg-color-btn');
 const showGuidesInput = document.getElementById('showGuides');
@@ -18,6 +16,9 @@ const undoStack = [];
 const redoStack = [];
 const MAX_HISTORY = 50;
 const FULLSCREEN_HISTORY_KEY = '__transparentDrawerFullscreenToken';
+const MIN_SEGMENTS = 8;
+const MAX_SEGMENTS = 24;
+const SEGMENT_STEP = 2;
 
 // View transform (Zoom / Pan)
 const docHeight = 2048;
@@ -49,6 +50,7 @@ let blockTouchDrawing = true;
 let fullscreenHistoryToken = null;
 let fullscreenHistoryEntryActive = false;
 let ignoreFullscreenPopstate = false;
+let currentSegments = 12;
 
 let showGuides = true;
 
@@ -89,8 +91,6 @@ const LAYER_HUE_START = 60; // yellow
 const LAYER_HUE_STEP = 15;
 
 let showOnlySelected = false;
-
-let tempSegments = 0;
 
 // Save / load
 let projectTitle = '';
@@ -882,30 +882,20 @@ function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": "&#39;" }[m]));
 }
 
-function resetAfterSegmentChange() {
-    // Save the old segments value
-    const newSegments = segmentsInput.value;
-    segmentsInput.value = tempSegments;
-    saveState();
-    segmentsInput.value = newSegments;
+function normalizeSegmentCount(value) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return 12;
 
-    const segments = Math.max(1, parseInt(segmentsInput?.value || '12', 10));
+    const clamped = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, parsed));
+    return MIN_SEGMENTS + Math.round((clamped - MIN_SEGMENTS) / SEGMENT_STEP) * SEGMENT_STEP;
+}
+
+function updateSegmentGeometry() {
+    currentSegments = normalizeSegmentCount(currentSegments);
+    const segments = currentSegments;
     const anglePerSegment = (Math.PI * 2) / segments;
     const segW = Math.tan(anglePerSegment) * SEGMENT_RADIUS_FACTOR / 6;
     segOffX = docWidth * segW;
-
-    for (let i = 0; i < layers.length; i++) {
-        const layer = layers[i];
-        const layerCtx = layer.ctx;
-        layerCtx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-        layerCtx.save();
-        applySegmentClip(layerCtx);
-        layerCtx.fillStyle = layer.color;
-        layerCtx.fillRect(0, 0, layer.canvas.width, layer.canvas.height);
-        layerCtx.restore();
-    }
-
-    updateCanvasAndPreview();
 }
 
 function openColorPopup(initialColor) {
@@ -1020,7 +1010,7 @@ function saveState() {
 
 function getCurrentState() {
     const state = {
-        segments: segmentsInput.value,
+        segments: currentSegments,
         //selectedLayer: currentLayerIndex,
         layers: layers.map(layer => ({
             name: layer.name,
@@ -1034,8 +1024,8 @@ function getCurrentState() {
 }
 
 function restoreState(state) {
-    segmentsInput.value = state.segments;
-    segmentValue.textContent = state.segments;
+    currentSegments = normalizeSegmentCount(state.segments);
+    updateSegmentGeometry();
 
     // Speichere current Layer
     const tempLayer = currentLayerIndex;
@@ -1092,7 +1082,7 @@ function resetUndoRedo() {
 }
 
 function getSegmentInfo() {
-    const segments = Math.max(1, parseInt(segmentsInput?.value || '12', 10));
+    const segments = currentSegments;
     const cx = drawingCanvas.width / 2 - (segOffX || 0);
     const cy = drawingCanvas.height / 2 + (segOffY || 0);
     const radius = Math.min(drawingCanvas.width, drawingCanvas.height) * 0.5 * SEGMENT_RADIUS_FACTOR;
@@ -1363,6 +1353,7 @@ function openNewProjectPopup() {
     closeImportPopup();
     closeProjectsPopup();
 
+    const initialSegments = currentSegments;
     __newProjectPopup = document.createElement('div');
     __newProjectPopup.className = 'export-popup';
     __newProjectPopup.setAttribute('role', 'dialog');
@@ -1372,6 +1363,8 @@ function openNewProjectPopup() {
         <h3 id="new-project-heading">New image</h3>
         <label for="new-project-title">Image name</label>
         <input type="text" id="new-project-title" placeholder="Untitled" style="width: 100%;" />
+        <label for="new-project-segments">Number of segments: <output id="new-project-segments-value">${initialSegments}</output></label>
+        <input type="range" id="new-project-segments" min="${MIN_SEGMENTS}" max="${MAX_SEGMENTS}" step="${SEGMENT_STEP}" value="${initialSegments}" style="width: 100%;" />
         <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
             <button type="button" class="btn-secondary" data-action="cancel">Cancel</button>
             <button type="button" class="btn-primary" data-action="create">Create</button>
@@ -1381,16 +1374,21 @@ function openNewProjectPopup() {
     document.body.appendChild(__newProjectPopup);
 
     const titleInput = __newProjectPopup.querySelector('#new-project-title');
+    const newSegmentsInput = __newProjectPopup.querySelector('#new-project-segments');
+    const newSegmentsValue = __newProjectPopup.querySelector('#new-project-segments-value');
     const createButton = __newProjectPopup.querySelector('[data-action="create"]');
     const cancelButton = __newProjectPopup.querySelector('[data-action="cancel"]');
 
     const createProject = () => {
         if (hasUnsavedProgress && !confirm('Unsaved progress will be lost. Do you want to continue?')) return;
 
-        startNewProject(titleInput.value);
+        startNewProject(titleInput.value, Number(newSegmentsInput.value));
         closeNewProjectPopup();
     };
 
+    newSegmentsInput.addEventListener('input', () => {
+        newSegmentsValue.textContent = newSegmentsInput.value;
+    });
     createButton.addEventListener('click', createProject);
     cancelButton.addEventListener('click', closeNewProjectPopup);
     titleInput.addEventListener('keydown', (event) => {
@@ -1418,7 +1416,10 @@ function closeNewProjectPopup() {
     }
 }
 
-function startNewProject(name) {
+function startNewProject(name, segmentCount) {
+    currentSegments = normalizeSegmentCount(segmentCount);
+    updateSegmentGeometry();
+
     layers = [];
     currentLayerIndex = 0;
     const layersPanel = document.getElementById('layersPanel');
@@ -1484,7 +1485,7 @@ function buildCurrentProjectObject(name) {
             exportedAt: new Date().toISOString(),
         },
         settings: {
-            segments: Number(document.getElementById('segments')?.value ?? 12),
+            segments: currentSegments,
         },
         layers: layers.map((layer, idx) => {
             const dataURL = layer.canvas.toDataURL('image/png');
@@ -1617,9 +1618,8 @@ async function loadProject(project) {
     // Setze UI-Werte
     if (project.settings) {
         const s = project.settings;
-        segmentsInput.value = s.segments;
-        segmentValue.textContent = s.segments;
-        resetAfterSegmentChange();
+        currentSegments = normalizeSegmentCount(s.segments);
+        updateSegmentGeometry();
     }
 
     // Entferne existierende Layer
@@ -2136,10 +2136,7 @@ function initialize() {
     drawingCanvas.width = docWidth;
     drawingCanvas.height = docHeight;
 
-    const segments = Math.max(1, parseInt(segmentsInput?.value || '12', 10));
-    const anglePerSegment = (Math.PI * 2) / segments;
-    const segW = Math.tan(anglePerSegment) * SEGMENT_RADIUS_FACTOR / 6;
-    segOffX = docWidth * segW;
+    updateSegmentGeometry();
     segOffY = docHeight * SEGMENT_RADIUS_FACTOR / 4;
 
     previewCanvas.width = docWidth;
@@ -2183,15 +2180,6 @@ function syncUIStateFromDOM() {
         const value = Number(toolSizeSlider.value);
         toolSizeLabel.textContent = value;
         currentToolSize = value;
-    }
-
-    // SEGMENTS
-    const segmentsSlider = document.getElementById('segments');
-    const segmentsLabel = document.getElementById('segmentValue');
-    if (segmentsSlider && segmentsLabel) {
-        const value = Number(segmentsSlider.value);
-        segmentsLabel.textContent = value;
-        currentSegments = value;
     }
 
     // CHECKBOXEN
@@ -2685,24 +2673,6 @@ blockTouchDrawingInput.addEventListener('change', function () {
         finishDrawing();
         startTouchPan(pointerId, point);
     }
-});
-
-segmentsInput.addEventListener('pointerdown', (e) => {
-    tempSegments = e.target.value;
-});
-
-// Steuerungs-Handlers
-segmentsInput.addEventListener('change', (e) => {
-    if (confirm('All layers will be reset!\nAre you sure you want to continue?')) {
-        resetAfterSegmentChange();
-    } else {
-        segmentsInput.value = tempSegments;
-        segmentValue.textContent = tempSegments;
-    }
-});
-
-segmentsInput.addEventListener('input', (e) => {
-    segmentValue.textContent = e.target.value;
 });
 
 brushSizeInput.addEventListener('input', (e) => {
