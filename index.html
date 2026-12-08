@@ -13,56 +13,65 @@
         <div class="app-grid">
             <!-- Left sidebar: preview, layers, and additional settings -->
             <aside class="sidebar-left">
-                <section class="preview-block">
-                    <canvas id="previewCanvas" width="300" height="300"></canvas>
-                </section>
+                <div class="preview-title" id="previewTitle">Untitled</div>
 
-                <section class="layers-block">
-                    <h3>Layers</h3>
-                    <div class="layers-panel" id="layersPanel"></div>
-
-                    <div class="layer-actions" style="display: flex; gap: 8px; margin-top: 8px; margin-bottom: 8px;">
-                        <button class="btn-secondary" onclick="addLayer()">New</button>
-                        <button class="btn-secondary" onclick="clearDrawing()">Reset</button>
-                        <button class="btn-secondary" onclick="deleteLayer()">Delete</button>
-                        <button class="btn-secondary" onclick="copyLayer()">Copy</button>
-                    </div>
-
-                    <label for="showOnlySelected" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                        <input type="checkbox" id="showOnlySelected">
-                        Show only selected layer
-                    </label>
-                </section>
-
-                <section class="other-controls-panel">
-                    <h3>More settings</h3>
-
-                    <label for="autoDeleteDetached" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                        <input type="checkbox" id="autoDeleteDetached" checked>
-                        Auto cut
-                    </label>
-
-                    <label for="showGuides" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                        <input type="checkbox" id="showGuides" checked>
-                        Show guides
-                    </label>
-
-                    <label for="segments">
-                        Number of segments:
-                        <span class="slider-value" id="segmentValue">12</span>
-                    </label>
-                    <input type="range" id="segments" min="8" max="24" value="12" step="2">
-
-                    <label for="bgColorPicker" style="margin-top: 8px; display: flex; align-items: center; gap:8px;">
-                        Background color:
-                        <button class="color-popup-btn" id="bg-color-btn"></button>
-                    </label>
-
-                    <section class="left-top-buttons">
-                        <button class="btn-secondary" onclick="openImportPopup()">Import</button>
-                        <button class="btn-secondary" onclick="openExportPopup()">Export</button>
+                <details class="sidebar-tab" open>
+                    <summary>Preview</summary>
+                    <section class="preview-block sidebar-tab-content">
+                        <canvas id="previewCanvas" width="300" height="300"></canvas>
                     </section>
-                </section>
+                </details>
+
+                <details class="sidebar-tab" open>
+                    <summary>Layers</summary>
+                    <section class="layers-block sidebar-tab-content">
+                        <div class="layers-panel" id="layersPanel"></div>
+
+                        <div class="layer-actions" style="display: flex; gap: 8px; margin-top: 8px; margin-bottom: 8px;">
+                            <button class="btn-secondary" onclick="addLayer()">New</button>
+                            <button class="btn-secondary" onclick="clearDrawing()">Reset</button>
+                            <button class="btn-secondary" onclick="deleteLayer()">Delete</button>
+                            <button class="btn-secondary" onclick="copyLayer()">Copy</button>
+                        </div>
+
+                        <label for="showOnlySelected" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                            <input type="checkbox" id="showOnlySelected">
+                            Show only selected layer
+                        </label>
+                    </section>
+                </details>
+
+                <details class="sidebar-tab" open>
+                    <summary>More settings</summary>
+                    <section class="other-controls-panel sidebar-tab-content">
+                        <label for="autoDeleteDetached" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                            <input type="checkbox" id="autoDeleteDetached" checked>
+                            Auto cut
+                        </label>
+
+                        <label for="showGuides" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                            <input type="checkbox" id="showGuides" checked>
+                            Show guides
+                        </label>
+
+                        <label for="segments">
+                            Number of segments:
+                            <span class="slider-value" id="segmentValue">12</span>
+                        </label>
+                        <input type="range" id="segments" min="8" max="24" value="12" step="2">
+
+                        <label for="bgColorPicker" style="margin-top: 8px; display: flex; align-items: center; gap:8px;">
+                            Background color:
+                            <button class="color-popup-btn" id="bg-color-btn"></button>
+                        </label>
+
+                        <section class="left-top-buttons">
+                            <button class="btn-secondary" onclick="openNewProjectPopup()">New</button>
+                            <button class="btn-secondary" onclick="openImportPopup()">Load</button>
+                            <button class="btn-secondary" onclick="openExportPopup()">Save</button>
+                        </section>
+                    </section>
+                </details>
             </aside>
 
             <section class="toolbar" aria-label="Drawing tools">

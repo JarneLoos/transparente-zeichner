@@ -1,5 +1,6 @@
 ﻿const drawingCanvas = document.getElementById('drawingCanvas');
 const previewCanvas = document.getElementById('previewCanvas');
+const previewTitle = document.getElementById('previewTitle');
 let previewCtx = previewCanvas.getContext('2d');
 
 const segmentsInput = document.getElementById('segments');
@@ -84,8 +85,24 @@ let tempSegments = 0;
 let projectTitle = '';
 let loadedProjectTitle = '';
 let usingUsedTitle = false;
+let hasUnsavedProgress = false;
+let lastSavedState = null;
+let __newProjectPopup = null;
+let __newProjectOutsideListener = null;
 const IDB_DB_NAME = 'transparent_project_db';
 const IDB_STORE = 'kv';
+
+function updatePreviewTitle(name = projectTitle) {
+    const displayName = typeof name === 'string' && name.trim() ? name : 'Untitled';
+    const displayedTitle = `${displayName}${hasUnsavedProgress ? ' *' : ''}`;
+    previewTitle.textContent = displayedTitle;
+    previewTitle.title = displayedTitle;
+}
+
+function setUnsavedProgress(isUnsaved) {
+    hasUnsavedProgress = isUnsaved;
+    updatePreviewTitle();
+}
 
 class Layer {
     constructor(name) {
@@ -567,7 +584,7 @@ function updateLayersPanel() {
 }
 
 function selectLayer(index) {
-    saveState();
+    //saveState();
 
     currentLayerIndex = index;
     updateLayersPanel();
@@ -576,13 +593,15 @@ function selectLayer(index) {
 }
 
 function setLayerOpacity(index, value) {
+    setUnsavedProgress(true);
     layers[index].opacity = value / 100;
     updateCanvasAndPreview();
 }
 
 function toggleLayerVisibility(index, visible) {
-    saveState();
+    //saveState();
 
+    setUnsavedProgress(true);
     layers[index].visible = visible;
 
     updateCanvasAndPreview();
@@ -671,6 +690,7 @@ function openLayerSettings(index, anchorEl) {
 
     titleInput.addEventListener('input', (e) => {
         layer.name = e.target.value;
+        setUnsavedProgress(true);
         const panel = document.getElementById('layersPanel');
         const titleElems = panel.querySelectorAll('.layer-item');
         titleElems.forEach(item => {
@@ -841,8 +861,11 @@ function applyColor() {
 
 // --- Undo/Redo ---
 function saveState() {
-    hasUnsavedProgress = true;
     const state = getCurrentState();
+    if (!hasUnsavedProgress) {
+        lastSavedState = state;
+    }
+    setUnsavedProgress(true);
     undoStack.push(state);
     if (undoStack.length > MAX_HISTORY) undoStack.shift();
     redoStack.length = 0;
@@ -851,11 +874,11 @@ function saveState() {
 function getCurrentState() {
     const state = {
         segments: segmentsInput.value,
-        selectedLayer: currentLayerIndex,
+        //selectedLayer: currentLayerIndex,
         layers: layers.map(layer => ({
             name: layer.name,
             opacity: layer.opacity,
-            visible: layer.visible,
+            //visible: layer.visible,
             color: layer.color,
             imgData: layer.ctx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height)
         }))
@@ -866,6 +889,15 @@ function getCurrentState() {
 function restoreState(state) {
     segmentsInput.value = state.segments;
     segmentValue.textContent = state.segments;
+
+    // Speichere current Layer
+    const tempLayer = currentLayerIndex;
+
+    // Speichere welche Layer visible sind
+    const layers_visible_dict = new Map();
+    for (let i = 0; i < layers.length; i++) {
+        layers_visible_dict.set(layers[i].name, layers[i].visible);
+    }
 
     // Entferne existierende Layer
     layers = [];
@@ -880,10 +912,12 @@ function restoreState(state) {
         c.height = drawingCanvas.height;
         const ctx = c.getContext('2d');
         ctx.putImageData(layer.imgData, 0, 0);
-        addLayer(layer.name, layer.opacity, layer.visible, layer.color, c, true);
+        const visible = layers_visible_dict.get(layer.name);
+        addLayer(layer.name, layer.opacity, visible, layer.color, c, true);
     }
 
-    currentLayerIndex = state.selectedLayer;
+    currentLayerIndex = tempLayer;
+    setUnsavedProgress(lastSavedState != state);
 
     updateLayersPanel();
     updateCanvasAndPreview();
@@ -1042,8 +1076,6 @@ function floodFill(x, y, fillColor) {
     const [fillR, fillG, fillB] = hexToRgb(fillColor);
     const fillA = 255;
 
-    saveState();
-
     const stack = [[x, y]];
     const visited = new Uint8Array(width * height);
 
@@ -1176,6 +1208,83 @@ function clearDrawing() {
     layerCtx.restore();
 
     updateCanvasAndPreview();
+}
+
+function openNewProjectPopup() {
+    closeNewProjectPopup();
+    closeExportPopup();
+    closeImportPopup();
+    closeProjectsPopup();
+
+    __newProjectPopup = document.createElement('div');
+    __newProjectPopup.className = 'export-popup';
+    __newProjectPopup.setAttribute('role', 'dialog');
+    __newProjectPopup.setAttribute('aria-modal', 'true');
+    __newProjectPopup.setAttribute('aria-labelledby', 'new-project-heading');
+    __newProjectPopup.innerHTML = `
+        <h3 id="new-project-heading">New image</h3>
+        <label for="new-project-title">Image name</label>
+        <input type="text" id="new-project-title" placeholder="Untitled" style="width: 100%;" />
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+            <button type="button" class="btn-secondary" data-action="cancel">Cancel</button>
+            <button type="button" class="btn-primary" data-action="create">Create</button>
+        </div>
+    `;
+
+    document.body.appendChild(__newProjectPopup);
+
+    const titleInput = __newProjectPopup.querySelector('#new-project-title');
+    const createButton = __newProjectPopup.querySelector('[data-action="create"]');
+    const cancelButton = __newProjectPopup.querySelector('[data-action="cancel"]');
+
+    const createProject = () => {
+        if (hasUnsavedProgress && !confirm('Unsaved progress will be lost. Do you want to continue?')) return;
+
+        startNewProject(titleInput.value);
+        closeNewProjectPopup();
+    };
+
+    createButton.addEventListener('click', createProject);
+    cancelButton.addEventListener('click', closeNewProjectPopup);
+    titleInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') createProject();
+        if (event.key === 'Escape') closeNewProjectPopup();
+    });
+
+    __newProjectOutsideListener = (event) => {
+        if (__newProjectPopup && !__newProjectPopup.contains(event.target)) {
+            closeNewProjectPopup();
+        }
+    };
+    document.addEventListener('mousedown', __newProjectOutsideListener);
+    titleInput.focus();
+}
+
+function closeNewProjectPopup() {
+    if (__newProjectPopup) {
+        __newProjectPopup.remove();
+        __newProjectPopup = null;
+    }
+    if (__newProjectOutsideListener) {
+        document.removeEventListener('mousedown', __newProjectOutsideListener);
+        __newProjectOutsideListener = null;
+    }
+}
+
+function startNewProject(name) {
+    layers = [];
+    currentLayerIndex = 0;
+    const layersPanel = document.getElementById('layersPanel');
+    if (layersPanel) layersPanel.innerHTML = '';
+
+    projectTitle = name.trim() || 'Untitled';
+    loadedProjectTitle = '';
+    addLayer('Layer 1', 0.5, true, null, null, true);
+
+    resetUndoRedo();
+    setUnsavedProgress(false);
+    updateCanvasAndPreview();
+    updateTransformStyle();
 }
 
 function openImageFullscreen(src) {
@@ -1327,7 +1436,7 @@ async function saveProjectInBrowser() {
         }
         const project = buildCurrentProjectObject(projectTitle);
         await idbPut(projectTitle, project);
-        hasUnsavedProgress = false;
+        setUnsavedProgress(false);
         closeExportPopup();
     } catch (err) {
         console.error(err);
@@ -1353,7 +1462,7 @@ async function loadProjectFromBrowser(key) {
 
 async function loadProject(project) {
     // Bestätigung vom user
-    if (!confirm('The current project will be overwritten\nAre you sure you want to continue?')) return false;
+    if (hasUnsavedProgress && !confirm('The current project will be overwritten\nAre you sure you want to continue?')) return false;
 
     // Grundvalidierung
     if (!project || !project.meta) throw new Error('Ungültiges Projektformat');
@@ -1380,6 +1489,7 @@ async function loadProject(project) {
 
     projectTitle = project.meta.name;
     loadedProjectTitle = project.meta.name;
+    setUnsavedProgress(false);
 
     updateLayersPanel();
     updateCanvasAndPreview();
@@ -1457,7 +1567,7 @@ async function exportAsJSON() {
     a.remove();
     URL.revokeObjectURL(url);
 
-    hasUnsavedProgress = false;
+    setUnsavedProgress(false);
     closeExportPopup();
 }
 
@@ -1567,7 +1677,10 @@ function openExportPopup() {
     const titleText = __exportPopup.querySelector('#project-title');
     titleText.value = projectTitle;
     titleText.addEventListener('blur', (e) => {
-        projectTitle = titleText.value;
+        if (projectTitle !== titleText.value) {
+            projectTitle = titleText.value;
+            setUnsavedProgress(true);
+        }
     });
     titleText.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -1905,13 +2018,14 @@ function initialize() {
     }
 
     layers = [];
-    addLayer('Layer 1');
+    addLayer('Layer 1', 0.5, true, null, null, true);
     currentLayerIndex = 0;
     updateLayersPanel();
     updateCanvasAndPreview();
     updateTransformStyle();
 
     resetUndoRedo();
+    setUnsavedProgress(false);
 }
 
 function syncUIStateFromDOM() {
@@ -2384,6 +2498,7 @@ window.toggleLayerVisibility = toggleLayerVisibility;
 window.clearDrawing = clearDrawing;
 window.loadProjectFromBrowser = loadProjectFromBrowser;
 window.importProject = importProject;
+window.openNewProjectPopup = openNewProjectPopup;
 window.openExportPopup = openExportPopup;
 window.saveProjectInBrowser = saveProjectInBrowser;
 window.exportAsJSON = exportAsJSON;
