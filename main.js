@@ -7,7 +7,8 @@ const brushSizeInput = document.getElementById('brushSize');
 const brushValue = document.getElementById('brushValue');
 const bgColorBtn = document.getElementById('bg-color-btn');
 const showGuidesInput = document.getElementById('showGuides');
-const showOnlySelectedInput = document.getElementById('showOnlySelected');
+const selectedLayerOpacityInput = document.getElementById('selectedLayerOpacity');
+const otherLayerOpacityInput = document.getElementById('otherLayerOpacity');
 const autoDeleteDetachedInput = document.getElementById('autoDeleteDetached');
 const blockTouchDrawingInput = document.getElementById('blockTouchDrawing');
 const fullscreenToggle = document.getElementById('fullscreenToggle');
@@ -90,7 +91,8 @@ let canvasBgColor = '#ffffff';
 const LAYER_HUE_START = 60; // yellow
 const LAYER_HUE_STEP = 15;
 
-let showOnlySelected = false;
+let selectedLayerOpacity = 0.5;
+let otherLayerOpacity = 0.5;
 
 // Save / load
 let projectTitle = '';
@@ -280,7 +282,13 @@ function updatePreview() {
 }
 
 // Draw composed drawing canvas from layer canvases
-function renderDrawingCanvas() {
+function getAdjustedLayerOpacity(layerOpacity, controlValue) {
+    const value = Math.max(0, Math.min(1, controlValue));
+    if (value <= 0.5) return layerOpacity * value * 2;
+    return layerOpacity + (1 - layerOpacity) * (value - 0.5) * 2;
+}
+
+function renderDrawingCanvas(selectedOpacityValue = selectedLayerOpacity, otherOpacityValue = otherLayerOpacity) {
     const ctx = drawingCanvas.getContext('2d');
     ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
     ctx.fillStyle = typeof canvasBgColor !== 'undefined' ? canvasBgColor : '#ffffff';
@@ -289,13 +297,10 @@ function renderDrawingCanvas() {
     for (let i = 0; i < layers.length; i++) {
         const layer = layers[i];
 
-        if (showOnlySelected) {
-            if (i !== currentLayerIndex) continue;
-        } else if (!layer.visible) {
-            continue;
-        }
+        if (!layer.visible) continue;
 
-        ctx.globalAlpha = layer.opacity;
+        const opacityControl = i === currentLayerIndex ? selectedOpacityValue : otherOpacityValue;
+        ctx.globalAlpha = getAdjustedLayerOpacity(layer.opacity, opacityControl);
         ctx.drawImage(layer.canvas, 0, 0);
     }
     ctx.globalAlpha = 1;
@@ -304,16 +309,9 @@ function renderDrawingCanvas() {
 }
 
 function updateCanvasAndPreview() {
-    if (showOnlySelected) {
-        showOnlySelected = false;
-        renderDrawingCanvas();
-        updatePreview();
-        showOnlySelected = true;
-        renderDrawingCanvas();
-    } else {
-        renderDrawingCanvas();
-        updatePreview();
-    }
+    renderDrawingCanvas(0.5, 0.5);
+    updatePreview();
+    if (selectedLayerOpacity !== 0.5 || otherLayerOpacity !== 0.5) renderDrawingCanvas();
 }
 
 // Draw the segment guide overlay
@@ -2188,9 +2186,11 @@ function syncUIStateFromDOM() {
         showGuides = showGuidesCheckbox.checked;
     }
 
-    const showOnlySelectedCheckbox = document.getElementById('showOnlySelected');
-    if (showOnlySelectedCheckbox) {
-        showOnlySelected = showOnlySelectedCheckbox.checked;
+    if (selectedLayerOpacityInput) {
+        selectedLayerOpacity = Number(selectedLayerOpacityInput.value);
+    }
+    if (otherLayerOpacityInput) {
+        otherLayerOpacity = Number(otherLayerOpacityInput.value);
     }
 
     const autoDeleteDetachedCheckbox = document.getElementById('autoDeleteDetached');
@@ -2656,9 +2656,44 @@ showGuidesInput.addEventListener('change', function () {
     updateCanvasAndPreview();
 });
 
-showOnlySelectedInput.addEventListener('change', function () {
-    showOnlySelected = this.checked;
-    renderDrawingCanvas();
+function addOpacitySliderListeners(input, setOpacity) {
+    let pointerInteractionActive = false;
+    const finishPointerInteraction = () => {
+        if (!pointerInteractionActive) return;
+        pointerInteractionActive = false;
+        const value = Number(input.value);
+        if (Math.abs(value - 0.5) <= 0.1 && value !== 0.5) {
+            input.value = '0.5';
+            setOpacity(0.5);
+            renderDrawingCanvas();
+        }
+    };
+
+    input.addEventListener('pointerdown', () => {
+        pointerInteractionActive = true;
+    });
+    window.addEventListener('pointerup', () => {
+        if (pointerInteractionActive) window.setTimeout(finishPointerInteraction, 0);
+    });
+    window.addEventListener('pointercancel', () => {
+        pointerInteractionActive = false;
+    });
+    input.addEventListener('input', function () {
+        let value = Number(this.value);
+        if (pointerInteractionActive && Math.abs(value - 0.5) <= 0.1) {
+            value = 0.5;
+            this.value = String(value);
+        }
+        setOpacity(value);
+        renderDrawingCanvas();
+    });
+}
+
+addOpacitySliderListeners(selectedLayerOpacityInput, value => {
+    selectedLayerOpacity = value;
+});
+addOpacitySliderListeners(otherLayerOpacityInput, value => {
+    otherLayerOpacity = value;
 });
 
 autoDeleteDetachedInput.addEventListener('change', function () {

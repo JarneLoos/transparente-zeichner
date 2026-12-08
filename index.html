@@ -33,17 +33,21 @@
                         </div>
 
                         <div class="layers-panel" id="layersPanel"></div>
-
-                        <label for="showOnlySelected" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                            <input type="checkbox" id="showOnlySelected">
-                            Show only selected layer
-                        </label>
                     </section>
                 </details>
 
                 <details class="sidebar-tab" open>
                     <summary>Settings</summary>
                     <section class="other-controls-panel sidebar-tab-content">
+                        <label for="selectedLayerOpacity" style="display: block; margin-top: 8px;">
+                            Selected layer opacity
+                        </label>
+                        <input type="range" id="selectedLayerOpacity" min="0" max="1" step="0.01" value="0.5" style="width: 100%;">
+                        <label for="otherLayerOpacity" style="display: block; margin-top: 8px;">
+                            Other layer opacity
+                        </label>
+                        <input type="range" id="otherLayerOpacity" min="0" max="1" step="0.01" value="0.2" style="width: 100%;">
+
                         <label for="blockTouchDrawing" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
                             <input type="checkbox" id="blockTouchDrawing" unchecked>
                             Block touch drawing
