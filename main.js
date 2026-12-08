@@ -2205,6 +2205,16 @@ function movePinch() {
     clampPan();
 }
 
+function startTouchPan(pointerId, point) {
+    isPanning = true;
+    activePanPointerId = pointerId;
+    panStartX = point.clientX;
+    panStartY = point.clientY;
+    panOriginOffsetX = offsetX;
+    panOriginOffsetY = offsetY;
+    updateTransformStyle();
+}
+
 function handlePointerDown(e) {
     if (e.type === 'pointerdown' && typeof drawingCanvas.setPointerCapture === 'function') {
         drawingCanvas.setPointerCapture(e.pointerId);
@@ -2214,9 +2224,18 @@ function handlePointerDown(e) {
         touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
         if (touchPointers.size === 2) {
             if (isDrawing && touchPointers.has(activeDrawingPointerId)) finishDrawing();
+            if (isPanning && touchPointers.has(activePanPointerId)) {
+                isPanning = false;
+                activePanPointerId = null;
+                updateTransformStyle();
+            }
             startPinch();
-        } else if (touchPointers.size === 1 && !blockTouchDrawing && !isDrawing && !isPanning) {
-            beginDrawing(e);
+        } else if (touchPointers.size === 1 && !isDrawing && !isPanning) {
+            if (blockTouchDrawing) {
+                startTouchPan(e.pointerId, e);
+            } else {
+                beginDrawing(e);
+            }
         }
         return;
     }
@@ -2242,6 +2261,10 @@ function handlePointerMove(e) {
         touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
         if (isPinching) {
             movePinch();
+        } else if (isPanning && e.pointerId === activePanPointerId) {
+            offsetX = panOriginOffsetX + e.clientX - panStartX;
+            offsetY = panOriginOffsetY + e.clientY - panStartY;
+            clampPan();
         } else {
             drawToPointer(e);
         }
@@ -2268,6 +2291,10 @@ function handlePointerEnd(e) {
                 isPinching = false;
                 pinchData = null;
                 clampPan();
+                if (blockTouchDrawing && touchPointers.size === 1) {
+                    const [pointerId, point] = touchPointers.entries().next().value;
+                    startTouchPan(pointerId, point);
+                }
             }
         }
     }
@@ -2403,7 +2430,10 @@ autoDeleteDetachedInput.addEventListener('change', function () {
 blockTouchDrawingInput.addEventListener('change', function () {
     blockTouchDrawing = this.checked;
     if (blockTouchDrawing && isDrawing && touchPointers.has(activeDrawingPointerId)) {
+        const pointerId = activeDrawingPointerId;
+        const point = touchPointers.get(pointerId);
         finishDrawing();
+        startTouchPan(pointerId, point);
     }
 });
 
