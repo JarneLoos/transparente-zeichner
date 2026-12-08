@@ -55,6 +55,7 @@ const touchPointers = new Map();
 // Layers management
 let layers = [];
 let currentLayerIndex = 0;
+let layerDragState = null;
 
 // Segment positioning / size factor (Segment slightly smaller and centered)
 let segOffX = 0;
@@ -485,10 +486,6 @@ function updateLayersPanel() {
         const layerItem = document.createElement('div');
         layerItem.className = `layer-item ${i === currentLayerIndex ? 'active' : ''}`;
         layerItem.dataset.index = i;
-        layerItem.style.display = 'flex';
-        layerItem.style.alignItems = 'center';
-        layerItem.style.gap = '8px';
-        layerItem.style.padding = '6px';
         layerItem.addEventListener('click', (e) => {
             if (e.target.tagName === 'INPUT') return;
             selectLayer(i);
@@ -544,48 +541,188 @@ function updateLayersPanel() {
         });
         layerItem.appendChild(gearBtn);
 
-        const dragHandle = document.createElement('div');
+        const dragHandle = document.createElement('button');
+        dragHandle.type = 'button';
         dragHandle.className = 'layer-drag-handle';
-        dragHandle.style.width = '20px';
-        dragHandle.style.height = '32px';
         dragHandle.textContent = '⋮⋮';
-        dragHandle.draggable = true;
+        dragHandle.setAttribute('aria-label', `Move ${layer.name}`);
+        dragHandle.title = 'Drag to reorder. Use arrow keys to move.';
+        dragHandle.addEventListener('click', e => e.stopPropagation());
+        dragHandle.addEventListener('keydown', e => {
+            let toIndex = i;
+            if (e.key === 'ArrowUp') toIndex = Math.min(layers.length - 1, i + 1);
+            else if (e.key === 'ArrowDown') toIndex = Math.max(0, i - 1);
+            else return;
 
-        dragHandle.addEventListener('dragstart', ev => {
-            ev.dataTransfer.setData('text/plain', i.toString());
-            layerItem.classList.add('dragging');
+            e.preventDefault();
+            e.stopPropagation();
+            if (toIndex === i) return;
+
+            moveLayer(i, toIndex);
+            const nextHandle = panel.querySelector(`.layer-item[data-index="${toIndex}"] .layer-drag-handle`);
+            if (nextHandle) nextHandle.focus();
         });
 
-        dragHandle.addEventListener('dragend', () => {
-            layerItem.classList.remove('dragging');
-            document.querySelectorAll('.layer-item.drag-over').forEach(el =>
-                el.classList.remove('drag-over')
-            );
-        });
-
-        layerItem.addEventListener('dragover', ev => {
-            ev.preventDefault();
-            layerItem.classList.add('drag-over');
-        });
-
-        layerItem.addEventListener('dragleave', () => {
-            layerItem.classList.remove('drag-over');
-        });
-
-        layerItem.addEventListener('drop', ev => {
-            ev.preventDefault();
-            layerItem.classList.remove('drag-over');
-            const fromIndex = parseInt(ev.dataTransfer.getData('text/plain'), 10);
-            const toIndex = parseInt(layerItem.dataset.index, 10);
-            if (!isNaN(fromIndex) && fromIndex !== toIndex) {
-                moveLayer(fromIndex, toIndex);
-            }
-        });
+        if (window.PointerEvent) {
+            dragHandle.addEventListener('pointerdown', e => startLayerDrag(e, i, layerItem, panel));
+        } else {
+            dragHandle.addEventListener('mousedown', e => {
+                startLayerDrag(mouseAsPointer(e), i, layerItem, panel);
+            });
+            dragHandle.addEventListener('touchstart', e => {
+                e.preventDefault();
+                const touch = e.changedTouches[0];
+                startLayerDrag(touchAsPointer(touch), i, layerItem, panel);
+            }, { passive: false });
+            dragHandle.addEventListener('touchmove', e => {
+                e.preventDefault();
+                for (let touchIndex = 0; touchIndex < e.changedTouches.length; touchIndex++) {
+                    updateLayerDrag(touchAsPointer(e.changedTouches[touchIndex]));
+                }
+            }, { passive: false });
+            dragHandle.addEventListener('touchend', e => {
+                e.preventDefault();
+                for (let touchIndex = 0; touchIndex < e.changedTouches.length; touchIndex++) {
+                    finishLayerDrag(touchAsPointer(e.changedTouches[touchIndex]));
+                }
+            }, { passive: false });
+            dragHandle.addEventListener('touchcancel', e => {
+                e.preventDefault();
+                cancelLayerDrag();
+            }, { passive: false });
+        }
 
         layerItem.appendChild(dragHandle);
 
         panel.appendChild(layerItem);
     }
+}
+
+function touchAsPointer(touch) {
+    return {
+        type: 'touchstart',
+        pointerId: touch.identifier,
+        pointerType: 'touch',
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        button: 0,
+        preventDefault() {},
+        stopPropagation() {}
+    };
+}
+
+function mouseAsPointer(e, type = 'mousedown') {
+    return {
+        type,
+        pointerId: 1,
+        pointerType: 'mouse',
+        button: e.button,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        preventDefault: () => e.preventDefault(),
+        stopPropagation: () => e.stopPropagation()
+    };
+}
+
+function startLayerDrag(e, index, layerItem, panel) {
+    if (layerDragState || (e.button !== undefined && e.button !== 0) || e.isPrimary === false) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (e.type === 'pointerdown' && typeof panel.setPointerCapture === 'function') {
+        panel.setPointerCapture(e.pointerId);
+    }
+
+    const rect = layerItem.getBoundingClientRect();
+    const preview = layerItem.cloneNode(true);
+    preview.classList.add('layer-drag-preview');
+    preview.setAttribute('aria-hidden', 'true');
+    preview.style.width = `${rect.width}px`;
+
+    layerItem.classList.add('layer-drag-placeholder');
+    layerItem.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(preview);
+
+    layerDragState = {
+        pointerId: e.pointerId,
+        fromIndex: index,
+        panel,
+        placeholder: layerItem,
+        preview,
+        scrollContainer: panel.closest('.sidebar-left')
+    };
+    updateLayerDrag(e, false);
+}
+
+function updateLayerDrag(e, updateDropTarget = true) {
+    const state = layerDragState;
+    if (!state || e.pointerId !== state.pointerId) return;
+    if (e.preventDefault) e.preventDefault();
+
+    const previewRect = state.preview.getBoundingClientRect();
+    const left = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - previewRect.width - 8));
+    const top = Math.max(8, Math.min(e.clientY + 12, window.innerHeight - previewRect.height - 8));
+    state.preview.style.left = `${left}px`;
+    state.preview.style.top = `${top}px`;
+    if (!updateDropTarget) return;
+
+    const scrollRect = state.scrollContainer.getBoundingClientRect();
+    if (e.clientY < scrollRect.top + 28) state.scrollContainer.scrollTop -= 12;
+    else if (e.clientY > scrollRect.bottom - 28) state.scrollContainer.scrollTop += 12;
+
+    const rows = Array.from(state.panel.children).filter(row => row !== state.placeholder);
+    let beforeRow = null;
+    for (const row of rows) {
+        const rowRect = row.getBoundingClientRect();
+        if (e.clientY < rowRect.top + rowRect.height / 2) {
+            beforeRow = row;
+            break;
+        }
+    }
+    state.panel.insertBefore(state.placeholder, beforeRow || null);
+}
+
+function finishLayerDrag(e) {
+    const state = layerDragState;
+    if (!state || e.pointerId !== state.pointerId) return;
+
+    const panelRect = state.panel.getBoundingClientRect();
+    const scrollRect = state.scrollContainer.getBoundingClientRect();
+    const isInsidePanel = e.clientX >= panelRect.left && e.clientX <= panelRect.right
+        && e.clientY >= Math.max(panelRect.top, scrollRect.top)
+        && e.clientY <= Math.min(panelRect.bottom, scrollRect.bottom);
+    const displayIndex = Array.from(state.panel.children).indexOf(state.placeholder);
+    const toIndex = layers.length - 1 - displayIndex;
+    const fromIndex = state.fromIndex;
+
+    layerDragState = null;
+    state.preview.remove();
+
+    if (isInsidePanel && fromIndex !== toIndex) {
+        moveLayer(fromIndex, toIndex);
+    } else {
+        updateLayersPanel();
+    }
+}
+
+function cancelLayerDrag(e) {
+    if (!layerDragState || (e && e.pointerId !== layerDragState.pointerId)) return;
+
+    const state = layerDragState;
+    layerDragState = null;
+    state.preview.remove();
+    updateLayersPanel();
+}
+
+if (!window.PointerEvent) {
+    window.addEventListener('mousemove', e => updateLayerDrag(mouseAsPointer(e, 'mousemove')));
+    window.addEventListener('mouseup', e => finishLayerDrag(mouseAsPointer(e, 'mouseup')));
+} else {
+    window.addEventListener('pointermove', updateLayerDrag);
+    window.addEventListener('pointerup', finishLayerDrag);
+    window.addEventListener('pointercancel', cancelLayerDrag);
+    window.addEventListener('lostpointercapture', cancelLayerDrag);
 }
 
 function selectLayer(index) {
