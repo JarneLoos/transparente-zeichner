@@ -2096,7 +2096,8 @@ function beginDrawing(e) {
 }
 
 function drawToPointer(e) {
-    if (!isDrawing || e.pointerId !== activeDrawingPointerId || !(e.buttons & 1)) return;
+    if (!isDrawing || e.pointerId !== activeDrawingPointerId) return;
+    if (e.pointerType !== 'touch' && !(e.buttons & 1)) return;
     if (e.pointerType === 'touch' && blockTouchDrawing) return;
 
     const p = screenToCanvasCoords(e.clientX, e.clientY);
@@ -2205,7 +2206,9 @@ function movePinch() {
 }
 
 function handlePointerDown(e) {
-    drawingCanvas.setPointerCapture(e.pointerId);
+    if (e.type === 'pointerdown' && typeof drawingCanvas.setPointerCapture === 'function') {
+        drawingCanvas.setPointerCapture(e.pointerId);
+    }
 
     if (e.pointerType === 'touch') {
         touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
@@ -2278,11 +2281,57 @@ function handlePointerEnd(e) {
     if (e.pointerId === activeDrawingPointerId) finishDrawing();
 }
 
-drawingCanvas.addEventListener('pointerdown', handlePointerDown);
-drawingCanvas.addEventListener('pointermove', handlePointerMove);
-drawingCanvas.addEventListener('pointerup', handlePointerEnd);
-drawingCanvas.addEventListener('pointercancel', handlePointerEnd);
-drawingCanvas.addEventListener('lostpointercapture', handlePointerEnd);
+function handleLegacyTouchStart(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const touch = e.changedTouches[i];
+        handlePointerDown({
+            type: 'touchstart',
+            pointerType: 'touch',
+            pointerId: touch.identifier,
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            button: 0
+        });
+    }
+}
+
+function handleLegacyTouchMove(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const touch = e.changedTouches[i];
+        handlePointerMove({
+            pointerType: 'touch',
+            pointerId: touch.identifier,
+            clientX: touch.clientX,
+            clientY: touch.clientY
+        });
+    }
+}
+
+function handleLegacyTouchEnd(e) {
+    e.preventDefault();
+    for (let i = 0; i < e.changedTouches.length; i++) {
+        const touch = e.changedTouches[i];
+        handlePointerEnd({
+            pointerType: 'touch',
+            pointerId: touch.identifier
+        });
+    }
+}
+
+if (window.PointerEvent) {
+    drawingCanvas.addEventListener('pointerdown', handlePointerDown);
+    drawingCanvas.addEventListener('pointermove', handlePointerMove);
+    drawingCanvas.addEventListener('pointerup', handlePointerEnd);
+    drawingCanvas.addEventListener('pointercancel', handlePointerEnd);
+    drawingCanvas.addEventListener('lostpointercapture', handlePointerEnd);
+} else {
+    drawingCanvas.addEventListener('touchstart', handleLegacyTouchStart, { passive: false });
+    drawingCanvas.addEventListener('touchmove', handleLegacyTouchMove, { passive: false });
+    drawingCanvas.addEventListener('touchend', handleLegacyTouchEnd, { passive: false });
+    drawingCanvas.addEventListener('touchcancel', handleLegacyTouchEnd, { passive: false });
+}
 
 // Wheel: Zoom to mouse
 drawingCanvas.addEventListener('wheel', (e) => {
