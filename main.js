@@ -33,6 +33,8 @@ let panOriginOffsetX = 0;
 let panOriginOffsetY = 0;
 
 let isDrawing = false;
+let activeDrawingPointerId = null;
+let activePanPointerId = null;
 let lastX = 0;
 let lastY = 0;
 let currentTool = 'eraser';
@@ -46,6 +48,7 @@ let showGuides = true;
 // Touch / Pinch state
 let isPinching = false;
 let pinchData = null; // { startDist, initialScale, panOriginOffsetX, panOriginOffsetY, startCenterClientX, startCenterClientY }
+const touchPointers = new Map();
 
 // Layers management
 let layers = [];
@@ -2066,26 +2069,11 @@ function syncUIStateFromDOM() {
     updateCanvasAndPreview();
 }
 
-// --- Drawing event handlers ---
-drawingCanvas.addEventListener('mousedown', (e) => {
-    // Middle mouse -> start panning
-    if (e.button === 1) {
-        isPanning = true;
-        panStartX = e.clientX;
-        panStartY = e.clientY;
-        panOriginOffsetX = offsetX;
-        panOriginOffsetY = offsetY;
-        updateTransformStyle();
-        // prevent default to avoid autoscroll
-        e.preventDefault();
-        return;
-    }
-
-    // Left click -> drawing
-    if (e.button !== 0) return;
-
+// --- Pointer event handlers ---
+function beginDrawing(e) {
     saveState();
     isDrawing = true;
+    activeDrawingPointerId = e.pointerId;
 
     const p = screenToCanvasCoords(e.clientX, e.clientY);
     lastX = p.x;
@@ -2099,28 +2087,17 @@ drawingCanvas.addEventListener('mousedown', (e) => {
     if (currentTool === 'bucket') {
         floodFill(Math.round(lastX), Math.round(lastY), layers[currentLayerIndex].color);
         isDrawing = false;
+        activeDrawingPointerId = null;
     }
-});
+}
 
-// Mouse move: either pan or draw
-window.addEventListener('mousemove', (e) => {
-    if (isPanning) {
-        const dx = e.clientX - panStartX;
-        const dy = e.clientY - panStartY;
-        offsetX = panOriginOffsetX + dx;
-        offsetY = panOriginOffsetY + dy;
-        clampPan();
-        return;
-    }
-
-    if (!isDrawing) return;
+function drawToPointer(e) {
+    if (!isDrawing || e.pointerId !== activeDrawingPointerId || !(e.buttons & 1)) return;
 
     const p = screenToCanvasCoords(e.clientX, e.clientY);
     const x = p.x;
     const y = p.y;
-
-    const currentLayer = getCurrentLayer();
-    const layerCtx = currentLayer.ctx;
+    const layerCtx = getCurrentLayer().ctx;
 
     layerCtx.save();
 
@@ -2137,250 +2114,161 @@ window.addEventListener('mousemove', (e) => {
         layerCtx.lineWidth = parseInt(brushSizeInput.value);
         layerCtx.lineCap = 'round';
         layerCtx.lineJoin = 'round';
-
         layerCtx.beginPath();
         layerCtx.moveTo(lastX, lastY);
         layerCtx.lineTo(x, y);
         layerCtx.stroke();
-
         lastX = x;
         lastY = y;
-
         layerCtx.restore();
         updateCanvasAndPreview();
-    } else if (currentTool === 'line'/* || currentTool === 'circle' || currentTool === 'rectangle'*/) {
+    } else if (currentTool === 'line') {
         layerCtx.putImageData(previewImageData, 0, 0);
-
-        // layerCtx.globalCompositeOperation = 'source-over';
-        // layerCtx.strokeStyle = layers[currentLayerIndex].color;
         layerCtx.globalCompositeOperation = 'destination-out';
         layerCtx.strokeStyle = 'rgba(0,0,0,1)';
         layerCtx.lineWidth = parseInt(brushSizeInput.value);
         layerCtx.lineCap = 'round';
-
-        if (currentTool === 'line') {
-            layerCtx.beginPath();
-            layerCtx.moveTo(startX, startY);
-            layerCtx.lineTo(x, y);
-            layerCtx.stroke();
-        } //else if (currentTool === 'circle') {
-        //     const radius = Math.hypot(x - startX, y - startY);
-        //     layerCtx.beginPath();
-        //     layerCtx.arc(startX, startY, radius, 0, Math.PI * 2);
-        //     layerCtx.stroke();
-        // } else if (currentTool === 'rectangle') {
-        //     layerCtx.strokeRect(startX, startY, x - startX, y - startY);
-        // }
-
+        layerCtx.beginPath();
+        layerCtx.moveTo(startX, startY);
+        layerCtx.lineTo(x, y);
+        layerCtx.stroke();
         layerCtx.restore();
         updateCanvasAndPreview();
+    } else {
+        layerCtx.restore();
     }
-});
+}
 
-window.addEventListener('mouseup', (e) => {
-    if (isPanning && e.button === 1) {
-        isPanning = false;
-        updateTransformStyle();
-        return;
-    }
+function finishDrawing() {
+    if (!isDrawing) return;
 
-    if (isDrawing && autoDeleteDetached && (currentTool === 'eraser' || currentTool === 'line')) {
+    if (autoDeleteDetached && (currentTool === 'eraser' || currentTool === 'line')) {
         cutDetachedAreas();
         updateCanvasAndPreview();
     }
 
     isDrawing = false;
-});
+    activeDrawingPointerId = null;
+}
 
-drawingCanvas.addEventListener('mouseleave', () => {
-    isDrawing = false;
-});
+function startPinch() {
+    const points = Array.from(touchPointers.values()).slice(0, 2);
+    if (points.length < 2) return;
 
-// --- Touch events: single-finger drawing, two-finger pinch/pan ---
-drawingCanvas.addEventListener('touchstart', (e) => {
-    // prevent the browser default (scroll/zoom)
-    e.preventDefault();
+    const [t0, t1] = points;
+    const startDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    const centerClientX = (t0.clientX + t1.clientX) / 2;
+    const centerClientY = (t0.clientY + t1.clientY) / 2;
+    const rect = drawingCanvas.getBoundingClientRect();
+    const px = (centerClientX - rect.left) / scale;
+    const py = (centerClientY - rect.top) / scale;
 
-    const touches = e.touches;
+    isPinching = true;
+    pinchData = {
+        startDist,
+        initialScale: scale,
+        panOriginOffsetX: offsetX,
+        panOriginOffsetY: offsetY,
+        startCenterClientX: centerClientX,
+        startCenterClientY: centerClientY,
+        startPx: px,
+        startPy: py
+    };
+}
 
-    if (touches.length === 1) {
-        // single-finger: drawing (like before)
-        saveState();
-        isDrawing = true;
-        const touch = touches[0];
-        const p = screenToCanvasCoords(touch.clientX, touch.clientY);
-        lastX = p.x;
-        lastY = p.y;
-        startX = lastX;
-        startY = lastY;
-        const currentLayer = getCurrentLayer();
-        previewImageData = currentLayer.ctx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height);
+function movePinch() {
+    if (!isPinching || !pinchData) return;
 
-        if (currentTool === 'bucket') {
-            floodFill(Math.round(lastX), Math.round(lastY), layers[currentLayerIndex].color);
-            isDrawing = false;
-        }
-        // ensure not in pinch mode
-        isPinching = false;
-        pinchData = null;
-    } else if (touches.length === 2) {
-        // two-finger: start pinch/zoom + pan
-        isDrawing = false; // stop any single-finger drawing
-        isPinching = true;
+    const points = Array.from(touchPointers.values()).slice(0, 2);
+    if (points.length < 2) return;
 
-        const t0 = touches[0];
-        const t1 = touches[1];
+    const [t0, t1] = points;
+    const newDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    const centerClientX = (t0.clientX + t1.clientX) / 2;
+    const centerClientY = (t0.clientY + t1.clientY) / 2;
+    const scaleFactor = newDist / pinchData.startDist;
+    const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, pinchData.initialScale * scaleFactor));
+    const dxCenter = centerClientX - pinchData.startCenterClientX;
+    const dyCenter = centerClientY - pinchData.startCenterClientY;
+    const deltaScale = newScale - pinchData.initialScale;
 
-        const startDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-        const centerClientX = (t0.clientX + t1.clientX) / 2;
-        const centerClientY = (t0.clientY + t1.clientY) / 2;
+    offsetX = pinchData.panOriginOffsetX + dxCenter - deltaScale * (pinchData.startPx - drawingCanvas.offsetWidth / 2);
+    offsetY = pinchData.panOriginOffsetY + dyCenter - deltaScale * (pinchData.startPy - drawingCanvas.offsetHeight / 2);
+    scale = newScale;
+    updateTransformStyle();
+    clampPan();
+}
 
-        const rect = drawingCanvas.getBoundingClientRect();
-        // px = canvas-space coordinate (used later to keep point under midpoint stable)
-        const px = (centerClientX - rect.left) / scale;
-        const py = (centerClientY - rect.top) / scale;
+function handlePointerDown(e) {
+    drawingCanvas.setPointerCapture(e.pointerId);
 
-        pinchData = {
-            startDist,
-            initialScale: scale,
-            panOriginOffsetX: offsetX,
-            panOriginOffsetY: offsetY,
-            startCenterClientX: centerClientX,
-            startCenterClientY: centerClientY,
-            startPx: px,
-            startPy: py
-        };
-    } else {
-        // 3+ touches: ignore for now
-        isDrawing = false;
+    if (e.pointerType === 'touch') {
+        touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+        if (touchPointers.size === 2) startPinch();
+        return;
     }
-}, { passive: false });
 
-drawingCanvas.addEventListener('touchmove', (e) => {
-    e.preventDefault();
-    const touches = e.touches;
-
-    if (isPinching && touches.length >= 2 && pinchData) {
-        // handle pinch + two-finger pan
-        const t0 = touches[0];
-        const t1 = touches[1];
-
-        const newDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-        const centerClientX = (t0.clientX + t1.clientX) / 2;
-        const centerClientY = (t0.clientY + t1.clientY) / 2;
-
-        const scaleFactor = newDist / pinchData.startDist;
-        let newScale = pinchData.initialScale * scaleFactor;
-        newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, newScale));
-
-        // movement of midpoint -> pan
-        const dxCenter = centerClientX - pinchData.startCenterClientX;
-        const dyCenter = centerClientY - pinchData.startCenterClientY;
-
-        // compute px/py relative to initial scale so the point under center stays stable
-        // (use startPx/startPy computed on pinchstart)
-        const deltaScale = newScale - pinchData.initialScale;
-
-        offsetX = pinchData.panOriginOffsetX + dxCenter - deltaScale * (pinchData.startPx - drawingCanvas.offsetWidth / 2);
-        offsetY = pinchData.panOriginOffsetY + dyCenter - deltaScale * (pinchData.startPy - drawingCanvas.offsetHeight / 2);
-
-        scale = newScale;
+    if (e.button === 1 && e.pointerType === 'mouse') {
+        isPanning = true;
+        activePanPointerId = e.pointerId;
+        panStartX = e.clientX;
+        panStartY = e.clientY;
+        panOriginOffsetX = offsetX;
+        panOriginOffsetY = offsetY;
         updateTransformStyle();
+        e.preventDefault();
+        return;
+    }
+
+    if (e.button !== 0 || isDrawing || isPanning) return;
+    beginDrawing(e);
+}
+
+function handlePointerMove(e) {
+    if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
+        touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+        movePinch();
+        return;
+    }
+
+    if (isPanning && e.pointerId === activePanPointerId) {
+        offsetX = panOriginOffsetX + e.clientX - panStartX;
+        offsetY = panOriginOffsetY + e.clientY - panStartY;
         clampPan();
         return;
     }
 
-    // if not pinching, maybe single touch drawing
-    if (touches.length === 1 && isDrawing) {
-        const touch = touches[0];
-        const p = screenToCanvasCoords(touch.clientX, touch.clientY);
-        const x = p.x;
-        const y = p.y;
+    drawToPointer(e);
+}
 
-        const currentLayer = getCurrentLayer();
-        const layerCtx = currentLayer.ctx;
-
-        layerCtx.save();
-
-        if (currentTool === 'brush' || currentTool === 'eraser') {
-            if (currentTool === 'eraser') {
-                layerCtx.globalCompositeOperation = 'destination-out';
-                layerCtx.strokeStyle = 'rgba(0,0,0,1)';
+function handlePointerEnd(e) {
+    if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
+        touchPointers.delete(e.pointerId);
+        if (isPinching) {
+            if (touchPointers.size >= 2) {
+                startPinch();
             } else {
-                applySegmentClip(layerCtx);
-                layerCtx.globalCompositeOperation = 'source-over';
-                layerCtx.strokeStyle = layers[currentLayerIndex].color;
+                isPinching = false;
+                pinchData = null;
+                clampPan();
             }
-
-            layerCtx.lineWidth = parseInt(brushSizeInput.value);
-            layerCtx.lineCap = 'round';
-            layerCtx.lineJoin = 'round';
-
-            layerCtx.beginPath();
-            layerCtx.moveTo(lastX, lastY);
-            layerCtx.lineTo(x, y);
-            layerCtx.stroke();
-
-            lastX = x;
-            lastY = y;
-
-            layerCtx.restore();
-            updateCanvasAndPreview();
-        } else if (currentTool === 'line'/* || currentTool === 'circle' || currentTool === 'rectangle'*/) {
-            layerCtx.putImageData(previewImageData, 0, 0);
-
-            // layerCtx.globalCompositeOperation = 'source-over';
-            // layerCtx.strokeStyle = layers[currentLayerIndex].color;
-            layerCtx.globalCompositeOperation = 'destination-out';
-            layerCtx.strokeStyle = 'rgba(0,0,0,1)';
-            layerCtx.lineWidth = parseInt(brushSizeInput.value);
-            layerCtx.lineCap = 'round';
-
-            if (currentTool === 'line') {
-                layerCtx.beginPath();
-                layerCtx.moveTo(startX, startY);
-                layerCtx.lineTo(x, y);
-                layerCtx.stroke();
-            } //else if (currentTool === 'circle') {
-            //     const radius = Math.hypot(x - startX, y - startY);
-            //     layerCtx.beginPath();
-            //     layerCtx.arc(startX, startY, radius, 0, Math.PI * 2);
-            //     layerCtx.stroke();
-            // } else if (currentTool === 'rectangle') {
-            //     layerCtx.strokeRect(startX, startY, x - startX, y - startY);
-            // }
-
-            layerCtx.restore();
-            updateCanvasAndPreview();
         }
     }
-}, { passive: false });
 
-drawingCanvas.addEventListener('touchend', (e) => {
-    e.preventDefault();
-    const touches = e.touches;
-
-    if (isPinching) {
-        // if fingers reduced below 2 -> stop pinching
-        if (touches.length < 2) {
-            isPinching = false;
-            pinchData = null;
-            clampPan();
-        }
-        // if still 2+ touches remain, keep pinching (handled by touchmove)
-        return;
+    if (isPanning && e.pointerId === activePanPointerId) {
+        isPanning = false;
+        activePanPointerId = null;
+        updateTransformStyle();
     }
 
-    if (isDrawing && autoDeleteDetached && (currentTool === 'eraser' || currentTool === 'line')) {
-        cutDetachedAreas();
-        updateCanvasAndPreview();
-    }
+    if (e.pointerId === activeDrawingPointerId) finishDrawing();
+}
 
-    // if single-finger ended -> stop drawing
-    if (isDrawing && touches.length === 0) {
-        isDrawing = false;
-    }
-});
+drawingCanvas.addEventListener('pointerdown', handlePointerDown);
+drawingCanvas.addEventListener('pointermove', handlePointerMove);
+drawingCanvas.addEventListener('pointerup', handlePointerEnd);
+drawingCanvas.addEventListener('pointercancel', handlePointerEnd);
+drawingCanvas.addEventListener('lostpointercapture', handlePointerEnd);
 
 // Wheel: Zoom to mouse
 drawingCanvas.addEventListener('wheel', (e) => {
