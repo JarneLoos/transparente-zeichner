@@ -11,6 +11,7 @@ const bgColorBtn = document.getElementById('bg-color-btn');
 const showGuidesInput = document.getElementById('showGuides');
 const showOnlySelectedInput = document.getElementById('showOnlySelected');
 const autoDeleteDetachedInput = document.getElementById('autoDeleteDetached');
+const blockTouchDrawingInput = document.getElementById('blockTouchDrawing');
 
 const undoStack = [];
 const redoStack = [];
@@ -42,6 +43,7 @@ let startX = 0;
 let startY = 0;
 let previewImageData = null;
 let autoDeleteDetached = false;
+let blockTouchDrawing = true;
 
 let showGuides = true;
 
@@ -2066,6 +2068,8 @@ function syncUIStateFromDOM() {
         autoDeleteDetached = autoDeleteDetachedCheckbox.checked;
     }
 
+    blockTouchDrawing = blockTouchDrawingInput.checked;
+
     updateCanvasAndPreview();
 }
 
@@ -2093,6 +2097,7 @@ function beginDrawing(e) {
 
 function drawToPointer(e) {
     if (!isDrawing || e.pointerId !== activeDrawingPointerId || !(e.buttons & 1)) return;
+    if (e.pointerType === 'touch' && blockTouchDrawing) return;
 
     const p = screenToCanvasCoords(e.clientX, e.clientY);
     const x = p.x;
@@ -2204,7 +2209,12 @@ function handlePointerDown(e) {
 
     if (e.pointerType === 'touch') {
         touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-        if (touchPointers.size === 2) startPinch();
+        if (touchPointers.size === 2) {
+            if (isDrawing && touchPointers.has(activeDrawingPointerId)) finishDrawing();
+            startPinch();
+        } else if (touchPointers.size === 1 && !blockTouchDrawing && !isDrawing && !isPanning) {
+            beginDrawing(e);
+        }
         return;
     }
 
@@ -2227,7 +2237,11 @@ function handlePointerDown(e) {
 function handlePointerMove(e) {
     if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
         touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
-        movePinch();
+        if (isPinching) {
+            movePinch();
+        } else {
+            drawToPointer(e);
+        }
         return;
     }
 
@@ -2335,6 +2349,13 @@ showOnlySelectedInput.addEventListener('change', function () {
 
 autoDeleteDetachedInput.addEventListener('change', function () {
     autoDeleteDetached = this.checked;
+});
+
+blockTouchDrawingInput.addEventListener('change', function () {
+    blockTouchDrawing = this.checked;
+    if (blockTouchDrawing && isDrawing && touchPointers.has(activeDrawingPointerId)) {
+        finishDrawing();
+    }
 });
 
 segmentsInput.addEventListener('pointerdown', (e) => {
