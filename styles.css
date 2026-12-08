@@ -658,6 +658,11 @@ button {
     border-radius: 4px;
 }
 
+#fullscreenToggle {
+    width: 100%;
+    margin-top: 10px;
+}
+
 @media (max-width: 980px) {
     .app-grid {
         height: auto;

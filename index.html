@@ -25,14 +25,14 @@
                 <details class="sidebar-tab" open>
                     <summary>Layers</summary>
                     <section class="layers-block sidebar-tab-content">
-                        <div class="layers-panel" id="layersPanel"></div>
-
                         <div class="layer-actions" style="display: flex; gap: 8px; margin-top: 8px; margin-bottom: 8px;">
                             <button class="btn-secondary" onclick="addLayer()">New</button>
                             <button class="btn-secondary" onclick="clearDrawing()">Reset</button>
                             <button class="btn-secondary" onclick="deleteLayer()">Delete</button>
                             <button class="btn-secondary" onclick="copyLayer()">Copy</button>
                         </div>
+
+                        <div class="layers-panel" id="layersPanel"></div>
 
                         <label for="showOnlySelected" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
                             <input type="checkbox" id="showOnlySelected">
@@ -42,7 +42,7 @@
                 </details>
 
                 <details class="sidebar-tab" open>
-                    <summary>More settings</summary>
+                    <summary>Settings</summary>
                     <section class="other-controls-panel sidebar-tab-content">
                         <label for="blockTouchDrawing" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
                             <input type="checkbox" id="blockTouchDrawing" unchecked>
@@ -58,6 +58,8 @@
                             <input type="checkbox" id="showGuides" checked>
                             Show guides
                         </label>
+
+                        <button type="button" class="btn-secondary" id="fullscreenToggle">Enter fullscreen</button>
 
                         <label for="segments">
                             Number of segments:

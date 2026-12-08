@@ -12,10 +12,12 @@ const showGuidesInput = document.getElementById('showGuides');
 const showOnlySelectedInput = document.getElementById('showOnlySelected');
 const autoDeleteDetachedInput = document.getElementById('autoDeleteDetached');
 const blockTouchDrawingInput = document.getElementById('blockTouchDrawing');
+const fullscreenToggle = document.getElementById('fullscreenToggle');
 
 const undoStack = [];
 const redoStack = [];
 const MAX_HISTORY = 50;
+const FULLSCREEN_HISTORY_KEY = '__transparentDrawerFullscreenToken';
 
 // View transform (Zoom / Pan)
 const docHeight = 2048;
@@ -44,6 +46,9 @@ let startY = 0;
 let previewImageData = null;
 let autoDeleteDetached = false;
 let blockTouchDrawing = true;
+let fullscreenHistoryToken = null;
+let fullscreenHistoryEntryActive = false;
+let ignoreFullscreenPopstate = false;
 
 let showGuides = true;
 
@@ -2549,6 +2554,114 @@ bgColorBtn.addEventListener('click', () => {
     cpLayerIndex = -1;
     openColorPopup(canvasBgColor);
 });
+
+function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+async function enterFullscreen() {
+    const root = document.documentElement;
+    if (typeof root.requestFullscreen === 'function') {
+        await root.requestFullscreen({ navigationUI: 'hide' });
+        return;
+    }
+
+    if (typeof root.webkitRequestFullscreen === 'function') {
+        await root.webkitRequestFullscreen();
+        return;
+    }
+
+    throw new Error('Fullscreen mode is not supported by this browser.');
+}
+
+async function exitFullscreen() {
+    if (typeof document.exitFullscreen === 'function') {
+        await document.exitFullscreen();
+        return;
+    }
+
+    if (typeof document.webkitExitFullscreen === 'function') {
+        await document.webkitExitFullscreen();
+        return;
+    }
+
+    throw new Error('Fullscreen mode cannot be exited by this browser.');
+}
+
+function fullscreenHistoryStateMatches() {
+    const state = history.state;
+    return Boolean(state && state[FULLSCREEN_HISTORY_KEY] === fullscreenHistoryToken);
+}
+
+function handleFullscreenChange() {
+    const isFullscreen = Boolean(getFullscreenElement());
+    fullscreenToggle.textContent = isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+    fullscreenToggle.setAttribute('aria-pressed', String(isFullscreen));
+
+    if (isFullscreen && !fullscreenHistoryEntryActive) {
+        fullscreenHistoryToken = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        try {
+            history.pushState({
+                [FULLSCREEN_HISTORY_KEY]: fullscreenHistoryToken,
+                previousState: history.state
+            }, '', location.href);
+            fullscreenHistoryEntryActive = true;
+        } catch (error) {
+            fullscreenHistoryToken = null;
+            console.error('Could not prepare browser back navigation for fullscreen mode.', error);
+        }
+        return;
+    }
+
+    if (!isFullscreen && fullscreenHistoryEntryActive) {
+        const markerIsCurrent = fullscreenHistoryStateMatches();
+        fullscreenHistoryEntryActive = false;
+        fullscreenHistoryToken = null;
+        if (markerIsCurrent) {
+            ignoreFullscreenPopstate = true;
+            history.back();
+        }
+    }
+}
+
+function handleFullscreenPopstate() {
+    if (ignoreFullscreenPopstate) {
+        ignoreFullscreenPopstate = false;
+        return;
+    }
+
+    if (!fullscreenHistoryEntryActive || fullscreenHistoryStateMatches()) return;
+
+    fullscreenHistoryEntryActive = false;
+    fullscreenHistoryToken = null;
+    if (getFullscreenElement()) {
+        exitFullscreen().catch(error => {
+            console.error('Could not exit fullscreen mode after browser back navigation.', error);
+            alert(`Could not exit fullscreen mode: ${error.message}`);
+        });
+    }
+}
+
+fullscreenToggle.disabled = !(
+    typeof document.documentElement.requestFullscreen === 'function'
+    || typeof document.documentElement.webkitRequestFullscreen === 'function'
+);
+if (fullscreenToggle.disabled) {
+    fullscreenToggle.title = 'Fullscreen mode is not supported by this browser.';
+}
+fullscreenToggle.setAttribute('aria-pressed', 'false');
+fullscreenToggle.addEventListener('click', async () => {
+    try {
+        if (getFullscreenElement()) await exitFullscreen();
+        else await enterFullscreen();
+    } catch (error) {
+        console.error('Could not change fullscreen mode.', error);
+        alert(`Could not change fullscreen mode: ${error.message}`);
+    }
+});
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+window.addEventListener('popstate', handleFullscreenPopstate);
 
 showGuidesInput.addEventListener('change', function () {
     showGuides = this.checked;
